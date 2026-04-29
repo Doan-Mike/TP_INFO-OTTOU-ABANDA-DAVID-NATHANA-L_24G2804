@@ -1,0 +1,631 @@
+{% extends "base.html" %}
+{% block title %}{{ ticker }} — FinStat Pro{% endblock %}
+
+{% block content %}
+
+{# ── SHORTHAND MACROS ─────────────────────────────────────────────────── #}
+{% macro fmt(v, dec=4, pct=false) %}
+  {%- if v is none -%}N/A
+  {%- elif pct -%}{{ "%.{}f".format(dec) | format(v) }}%
+  {%- else -%}{{ "%.{}f".format(dec) | format(v) }}
+  {%- endif -%}
+{% endmacro %}
+
+{% macro colored(v, decimals=2, suffix='', inverse=false) %}
+  {%- set bad = (v < 0 and not inverse) or (v > 0 and inverse) -%}
+  <span class="{{ 'val-pos' if v > 0 and not inverse else 'val-neg' if v < 0 and not inverse else 'val-pos' if v < 0 and inverse else 'val-neg' }}">
+    {{ "%.{}f".format(decimals) | format(v) }}{{ suffix }}
+  </span>
+{% endmacro %}
+
+{% set p  = meta.price %}
+{% set pr = meta.prev %}
+{% set chg = ((p - pr) / pr * 100) if pr != 0 else 0 %}
+
+<!-- ══════════════════════ HEADER BAR ══════════════════════════════════ -->
+<div style="background:var(--card); border-bottom:1px solid var(--border);
+            padding:.9rem 1.5rem; display:flex; flex-wrap:wrap; align-items:center; gap:1.2rem;">
+
+  <!-- Ticker badge -->
+  <div style="font-family:var(--display); font-size:2rem; font-weight:800; color:var(--cyan); letter-spacing:3px;">
+    {{ ticker }}
+  </div>
+
+  <!-- Company name -->
+  <div>
+    <div style="font-size:.85rem; color:var(--text); font-family:var(--display);">{{ info.name }}</div>
+    <div style="font-size:.7rem; color:var(--text2);">
+      {{ info.sector }} · {{ info.exchange }} · {{ info.currency }}
+    </div>
+  </div>
+
+  <!-- Price -->
+  <div style="margin-left:auto; text-align:right;">
+    <div style="font-family:var(--display); font-size:1.6rem; font-weight:700; color:var(--text);">
+      {{ "%.2f"|format(p) }}
+    </div>
+    <div style="font-size:.8rem; {% if chg >= 0 %}color:var(--green){% else %}color:var(--red){% endif %}">
+      {% if chg >= 0 %}▲{% else %}▼{% endif %}
+      {{ "%.2f"|format(chg|abs) }}%
+    </div>
+  </div>
+
+  <!-- Meta info -->
+  <div style="font-size:.7rem; color:var(--text2); display:flex; flex-direction:column; gap:.1rem;">
+    <span>{{ meta.start }} → {{ meta.end }}</span>
+    <span>{{ meta.rows }} bougies · {{ period }} · {{ interval }}</span>
+    <span>Cap. {{ info.market_cap }}</span>
+  </div>
+
+  <!-- Back button -->
+  <a href="/" style="margin-left:auto;">
+    <button class="g-btn" style="padding:.45rem 1rem; font-size:.75rem;">
+      <i class="bi bi-arrow-left me-1"></i>RETOUR
+    </button>
+  </a>
+</div>
+
+<!-- ══════════════════════ NEW SEARCH BAR ════════════════════════════ -->
+<div style="background:var(--bg2); border-bottom:1px solid var(--border);
+            padding:.6rem 1.5rem; display:flex; flex-wrap:wrap; gap:.75rem; align-items:center;">
+  <form method="POST" action="/analyze" class="d-flex flex-wrap gap-2 align-items-center w-100">
+    <input type="text" name="ticker" class="g-input" value="{{ ticker }}"
+           style="width:130px; letter-spacing:2px;" autocomplete="off">
+    <select name="period" class="g-select">
+      {% for k,v in periods.items() %}
+      <option value="{{ k }}" {% if k==period %}selected{% endif %}>{{ v }}</option>
+      {% endfor %}
+    </select>
+    <select name="interval" class="g-select">
+      {% for k,v in intervals.items() %}
+      <option value="{{ k }}" {% if k==interval %}selected{% endif %}>{{ v }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="g-btn" style="padding:.5rem 1.5rem;">
+      <i class="bi bi-activity me-1"></i>ANALYSER
+    </button>
+  </form>
+</div>
+
+<!-- ══════════════════════ MAIN LAYOUT ═══════════════════════════════ -->
+<div class="container-fluid px-3 px-md-4 py-4" style="max-width:1600px;">
+
+  <!-- ── KPI TILES ──────────────────────────────────────────────────── -->
+  <div class="row g-2 mb-4">
+
+    {% set r = stats.risk %}
+    {% set d = stats.distribution %}
+    {% set t = stats.technical %}
+    {% set b = stats.basic %}
+
+    {% set kpis = [
+      ('RETOUR TOTAL',        r.total_return,           '%.1f%%'|format(r.total_return),  'pos' if r.total_return>0 else 'neg'),
+      ('VOL. ANNUALISÉE',     r.annualized_volatility*100,'%.1f%%'|format(r.annualized_volatility*100), 'warning' if r.annualized_volatility*100>25 else 'pos'),
+      ('RATIO DE SHARPE',     r.sharpe_ratio,           '%.2f'|format(r.sharpe_ratio),    'pos' if r.sharpe_ratio>1 else 'neg' if r.sharpe_ratio<0 else ''),
+      ('MAX DRAWDOWN',        r.max_drawdown*100,       '%.1f%%'|format(r.max_drawdown*100),'neg'),
+      ('RSI (14)',             t.rsi or 50,              '%.1f'|format(t.rsi or 50),       'warning' if (t.rsi or 50)>70 or (t.rsi or 50)<30 else ''),
+      ('VAR 95%',             r.var_95*100,             '%.2f%%'|format(r.var_95*100),     'neg'),
+      ('ASYMÉTRIE',           d.skewness,               '%.3f'|format(d.skewness),         'pos' if d.skewness>0 else 'neg' if d.skewness<-0.5 else ''),
+      ('KURTOSIS EXC.',       d.kurtosis,               '%.2f'|format(d.kurtosis),         'warning' if d.kurtosis>3 else ''),
+      ('WIN RATE',            r.win_rate,               '%.1f%%'|format(r.win_rate),       'pos' if r.win_rate>50 else 'neg'),
+      ('MACD',                t.macd or 0,              '%.4f'|format(t.macd or 0),        'pos' if (t.macd or 0)>(t.macd_signal or 0) else 'neg'),
+      ('PRIX MOYEN (SMA20)',  t.sma_20 or 0,            '%.2f'|format(t.sma_20 or 0),      'pos' if p>(t.sma_20 or 0) else 'neg'),
+      ('MARGE BOLL. %',       (t.bb_pct or 0.5)*100,   '%.0f%%'|format((t.bb_pct or 0.5)*100),'warning' if (t.bb_pct or 0.5)>0.85 or (t.bb_pct or 0.5)<0.15 else ''),
+    ] %}
+
+    {% for lbl, raw, disp, cls in kpis %}
+    <div class="col-6 col-md-4 col-lg-3 col-xl-2">
+      <div class="stat-tile {{ cls }}">
+        <div class="val">{{ disp }}</div>
+        <div class="lbl">{{ lbl }}</div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- ── SCORE + ADL TREND ───────────────────────────────────────────── -->
+  <div class="row g-3 mb-4">
+    <div class="col-md-4">
+      <div class="g-card h-100">
+        <div class="g-card-header"><i class="bi bi-speedometer2"></i> SCORE COMPOSITE</div>
+        <div class="g-card-body d-flex align-items-center gap-4">
+          {% set sc = patterns.score %}
+          <div class="score-ring" style="border-color:{{ patterns.score_color }}; box-shadow: 0 0 20px {{ patterns.score_color }}33;">
+            <div class="score-val" style="color:{{ patterns.score_color }};">{{ sc|int }}</div>
+            <div class="score-lbl" style="color:{{ patterns.score_color }};">/ 100</div>
+          </div>
+          <div>
+            <div style="font-family:var(--display); font-size:1rem; font-weight:700; color:{{ patterns.score_color }}; margin-bottom:.3rem;">
+              {{ patterns.score_label }}
+            </div>
+            <div style="font-size:.72rem; color:var(--text2); line-height:1.8;">
+              Sharpe : {{ "%.2f"|format(r.sharpe_ratio) }}<br>
+              Sortino : {{ "%.2f"|format(r.sortino_ratio) }}<br>
+              Calmar : {{ "%.2f"|format(r.calmar_ratio) }}<br>
+              Win Rate : {{ "%.1f"|format(r.win_rate) }}%
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-4">
+      <div class="g-card h-100">
+        <div class="g-card-header"><i class="bi bi-activity"></i> ADL &amp; MOMENTUM</div>
+        <div class="g-card-body">
+          {% set adl = stats.adl %}
+          <div class="row g-2">
+            <div class="col-6">
+              <div class="stat-tile {% if adl.trend=='haussier' %}positive{% else %}negative{% endif %}">
+                <div class="val">{{ adl.trend|upper }}</div>
+                <div class="lbl">TENDANCE ADL</div>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="stat-tile">
+                <div class="val">{{ "%.0f"|format(adl.chaikin_osc) }}</div>
+                <div class="lbl">CHAIKIN OSC.</div>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="stat-tile {% if t.above_sma50 %}positive{% else %}negative{% endif %}">
+                <div class="val">{{ '▲ OUI' if t.above_sma50 else '▼ NON' }}</div>
+                <div class="lbl">AU-DESSUS SMA50</div>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="stat-tile {% if t.above_sma200 %}positive{% else %}negative{% endif %}">
+                <div class="val">{{ '▲ OUI' if t.above_sma200 else '▼ NON' }}</div>
+                <div class="lbl">AU-DESSUS SMA200</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-4">
+      <div class="g-card h-100">
+        <div class="g-card-header"><i class="bi bi-shield-check"></i> RISQUE SYNTHÈSE</div>
+        <div class="g-card-body">
+          <table class="g-table">
+            <tbody>
+              {% for row in [
+                ('VaR 99%',     '%.3f%%'|format(r.var_99*100),  'neg'),
+                ('CVaR 95%',    '%.3f%%'|format(r.cvar_95*100), 'neg'),
+                ('CVaR 99%',    '%.3f%%'|format(r.cvar_99*100), 'neg'),
+                ('Max Drawdown','%.1f%%'|format(r.max_drawdown*100),'neg'),
+                ('Ret. Annualisé','%.1f%%'|format(r.annualized_return),'pos' if r.annualized_return>0 else 'neg'),
+                ('J+ / J-',     r.positive_days|string + ' / ' + r.negative_days|string, ''),
+              ] %}
+              <tr>
+                <td class="text-muted2">{{ row[0] }}</td>
+                <td class="text-end {% if row[2]=='pos' %}val-pos{% elif row[2]=='neg' %}val-neg{% endif %}">{{ row[1] }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── CANDLESTICK CHART ───────────────────────────────────────────── -->
+  <div class="chart-wrap mb-4">
+    {{ charts.candlestick|safe }}
+  </div>
+
+  <!-- ── TABS: CHARTS ────────────────────────────────────────────────── -->
+  <div class="g-card mb-4">
+    <div class="g-card-header"><i class="bi bi-graph-up"></i> GRAPHIQUES D'ANALYSE</div>
+    <div class="g-card-body">
+      <div class="g-tabs">
+        {% set chart_tabs = [
+          ('dist','Distribution & Z-Score'),
+          ('adl','ADL & Volatilité'),
+          ('tech','Indicators Techniques'),
+          ('season','Saisonnalité'),
+          ('corr','Corrélation & QQ'),
+        ] %}
+        {% for key, label in chart_tabs %}
+        <button class="g-tab {% if loop.first %}active{% endif %}"
+                data-tab="{{ key }}" data-tab-group="charts">{{ label }}</button>
+        {% endfor %}
+      </div>
+
+      <!-- Distribution & Z-Score -->
+      <div class="g-tab-pane active" data-pane="dist" data-pane-group="charts">
+        <div class="row g-3">
+          <div class="col-12 col-lg-6"><div class="chart-wrap">{{ charts.returns_hist|safe }}</div></div>
+          <div class="col-12 col-lg-6"><div class="chart-wrap">{{ charts.zscore|safe }}</div></div>
+        </div>
+      </div>
+
+      <!-- ADL & Volatilité -->
+      <div class="g-tab-pane" data-pane="adl" data-pane-group="charts">
+        <div class="row g-3">
+          <div class="col-12 col-lg-6"><div class="chart-wrap">{{ charts.adl|safe }}</div></div>
+          <div class="col-12 col-lg-6"><div class="chart-wrap">{{ charts.volatility|safe }}</div></div>
+        </div>
+      </div>
+
+      <!-- Indicateurs techniques -->
+      <div class="g-tab-pane" data-pane="tech" data-pane-group="charts">
+        <div class="chart-wrap mb-3">{{ charts.bollinger|safe }}</div>
+        <div class="chart-wrap">{{ charts.rsi_macd|safe }}</div>
+      </div>
+
+      <!-- Saisonnalité -->
+      <div class="g-tab-pane" data-pane="season" data-pane-group="charts">
+        <div class="chart-wrap mb-3">{{ charts.seasonality|safe }}</div>
+        {% if charts.yearly_returns %}
+        <div class="chart-wrap">{{ charts.yearly_returns|safe }}</div>
+        {% endif %}
+      </div>
+
+      <!-- Corrélation & QQ -->
+      <div class="g-tab-pane" data-pane="corr" data-pane-group="charts">
+        <div class="row g-3">
+          <div class="col-12 col-lg-6"><div class="chart-wrap">{{ charts.correlation|safe }}</div></div>
+          <div class="col-12 col-lg-6"><div class="chart-wrap">{{ charts.qq_plot|safe }}</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── STATISTICS TABLES ───────────────────────────────────────────── -->
+  <div class="g-card mb-4">
+    <div class="g-card-header"><i class="bi bi-table"></i> STATISTIQUES DÉTAILLÉES</div>
+    <div class="g-card-body">
+      <div class="g-tabs">
+        {% for key, lbl in [('sprice','Prix Clôture'),('sret','Rendements'),('sdist','Distribution'),('stech','Techniques'),('scorr','Corrélation'),('sauto','Autocorrélation')] %}
+        <button class="g-tab {% if loop.first %}active{% endif %}"
+                data-tab="{{ key }}" data-tab-group="stabs">{{ lbl }}</button>
+        {% endfor %}
+      </div>
+
+      <!-- Prix -->
+      <div class="g-tab-pane active" data-pane="sprice" data-pane-group="stabs">
+        <div class="row g-3">
+          {% set sb = stats.basic %}
+          <div class="col-md-6">
+            <table class="g-table">
+              <thead><tr><th>Statistique</th><th>Valeur</th></tr></thead>
+              <tbody>
+                {% for row in [
+                  ('Moyenne (μ)',         '%.4f'|format(sb.mean)),
+                  ('Médiane',             '%.4f'|format(sb.median)),
+                  ('Mode',                '%.4f'|format(sb.mode)),
+                  ('Espérance E[X]',      '%.4f'|format(sb.expected_value)),
+                  ('Écart-Type (σ)',      '%.4f'|format(sb.std)),
+                  ('Variance (σ²)',       '%.4f'|format(sb.variance)),
+                  ('MAD',                 '%.4f'|format(sb.mad)),
+                ] %}
+                <tr><td class="text-muted2">{{ row[0] }}</td><td>{{ row[1] }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="col-md-6">
+            <table class="g-table">
+              <thead><tr><th>Statistique</th><th>Valeur</th></tr></thead>
+              <tbody>
+                {% for row in [
+                  ('Minimum',   '%.4f'|format(sb.min)),
+                  ('Maximum',   '%.4f'|format(sb.max)),
+                  ('Étendue',   '%.4f'|format(sb.range)),
+                  ('Q1 (25%)',  '%.4f'|format(sb.q1)),
+                  ('Q3 (75%)',  '%.4f'|format(sb.q3)),
+                  ('IQR',       '%.4f'|format(sb.iqr)),
+                  ('N',         sb.count|string),
+                ] %}
+                <tr><td class="text-muted2">{{ row[0] }}</td><td>{{ row[1] }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Rendements -->
+      <div class="g-tab-pane" data-pane="sret" data-pane-group="stabs">
+        {% set sr2 = stats.returns %}
+        <div class="row g-3">
+          <div class="col-md-6">
+            <div class="sec-title">RENDEMENTS ARITHMÉTIQUES</div>
+            <table class="g-table">
+              <thead><tr><th>Statistique</th><th>Valeur</th></tr></thead>
+              <tbody>
+                {% for row in [
+                  ('Moyenne journalière', '%.5f'|format(sr2.mean) + ' (' + '%.3f%%'|format(sr2.mean*100) + ')'),
+                  ('Médiane',             '%.5f'|format(sr2.median)),
+                  ('Écart-Type',          '%.5f'|format(sr2.std)),
+                  ('Variance',            '%.8f'|format(sr2.variance)),
+                  ('Min (pire jour)',      '%.3f%%'|format(sr2.min*100)),
+                  ('Max (meilleur jour)', '%.3f%%'|format(sr2.max*100)),
+                  ('IQR',                 '%.5f'|format(sr2.iqr)),
+                ] %}
+                <tr><td class="text-muted2">{{ row[0] }}</td><td>{{ row[1] }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="col-md-6">
+            <div class="sec-title">LOG-RENDEMENTS</div>
+            {% set slr = stats.log_returns %}
+            <table class="g-table">
+              <thead><tr><th>Statistique</th><th>Valeur</th></tr></thead>
+              <tbody>
+                {% for row in [
+                  ('Moyenne',     '%.5f'|format(slr.mean)),
+                  ('Médiane',     '%.5f'|format(slr.median)),
+                  ('Écart-Type',  '%.5f'|format(slr.std)),
+                  ('Variance',    '%.8f'|format(slr.variance)),
+                  ('Min',         '%.5f'|format(slr.min)),
+                  ('Max',         '%.5f'|format(slr.max)),
+                  ('MAD',         '%.5f'|format(slr.mad)),
+                ] %}
+                <tr><td class="text-muted2">{{ row[0] }}</td><td>{{ row[1] }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Distribution -->
+      <div class="g-tab-pane" data-pane="sdist" data-pane-group="stabs">
+        {% set sd = stats.distribution %}
+        {% set sz = stats.zscores %}
+        <div class="row g-3">
+          <div class="col-md-6">
+            <div class="sec-title">FORME DE LA DISTRIBUTION</div>
+            <table class="g-table">
+              <thead><tr><th>Statistique</th><th>Valeur</th><th>Interprétation</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td class="text-muted2">Asymétrie (Skewness)</td>
+                  <td class="{{ 'val-pos' if sd.skewness>0 else 'val-neg' }}">{{ '%.4f'|format(sd.skewness) }}</td>
+                  <td style="font-size:.7rem; color:var(--text2);">{{ 'Asymétrie droite' if sd.skewness>0.5 else 'Asymétrie gauche' if sd.skewness<-0.5 else 'Symétrique' }}</td>
+                </tr>
+                <tr>
+                  <td class="text-muted2">Kurtosis excès</td>
+                  <td class="{{ 'val-warn' if sd.kurtosis>3 else '' }}">{{ '%.4f'|format(sd.kurtosis) }}</td>
+                  <td style="font-size:.7rem; color:var(--text2);">{{ 'Leptokurtique' if sd.kurtosis>1 else 'Platykurtique' if sd.kurtosis< -1 else 'Mésokurtique' }}</td>
+                </tr>
+                <tr>
+                  <td class="text-muted2">Kurtosis absolu</td>
+                  <td>{{ '%.4f'|format(sd.kurtosis_raw) }}</td>
+                  <td style="font-size:.7rem; color:var(--text2);">Normale = 3</td>
+                </tr>
+                <tr>
+                  <td class="text-muted2">Test normalité (p-val)</td>
+                  <td class="{{ 'val-neg' if not sd.is_normal else 'val-pos' }}">{{ '%.5f'|format(sd.normality_p) }}</td>
+                  <td style="font-size:.7rem; color:var(--text2);">{{ '✓ Normale (p>5%)' if sd.is_normal else '✗ Non-normale (p<5%)' }}</td>
+                </tr>
+                <tr>
+                  <td class="text-muted2">Jarque-Bera p-val</td>
+                  <td>{{ '%.5f'|format(sd.jarque_bera_p) }}</td>
+                  <td style="font-size:.7rem; color:var(--text2);">{{ '✓ Normale' if sd.jarque_bera_p>0.05 else '✗ Non-normale' }}</td>
+                </tr>
+                <tr>
+                  <td class="text-muted2">Percentile 5%</td>
+                  <td class="val-neg">{{ '%.3f%%'|format(sd.percentile_5*100) }}</td>
+                  <td style="font-size:.7rem; color:var(--text2);">VaR non-paramétrique</td>
+                </tr>
+                <tr>
+                  <td class="text-muted2">Percentile 95%</td>
+                  <td class="val-pos">{{ '%.3f%%'|format(sd.percentile_95*100) }}</td>
+                  <td></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="col-md-6">
+            <div class="sec-title">Z-SCORES</div>
+            <table class="g-table">
+              <thead><tr><th>Métrique</th><th>Valeur</th></tr></thead>
+              <tbody>
+                {% for row in [
+                  ('Z-score actuel',        '%.3f'|format(sz.current) + ' σ'),
+                  ('Moyenne |Z|',           '%.3f'|format(sz.mean_abs)),
+                  ('Outliers |Z|>2σ',       sz.outliers_2|string + ' (' + '%.1f'|format(sz.outliers_pct) + '%)'),
+                  ('Outliers |Z|>3σ',       sz.outliers_3|string),
+                ] %}
+                <tr><td class="text-muted2">{{ row[0] }}</td><td>{{ row[1] }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Techniques -->
+      <div class="g-tab-pane" data-pane="stech" data-pane-group="stabs">
+        {% set tt = stats.technical %}
+        <div class="row g-3">
+          <div class="col-md-6">
+            <div class="sec-title">MOYENNES MOBILES</div>
+            <table class="g-table">
+              <thead><tr><th>Indicateur</th><th>Valeur</th><th>Signal</th></tr></thead>
+              <tbody>
+                {% for k,v in [('SMA 20',tt.sma_20),('SMA 50',tt.sma_50),('SMA 200',tt.sma_200),('EMA 12',tt.ema_12),('EMA 26',tt.ema_26)] %}
+                {% if v %}
+                <tr>
+                  <td class="text-muted2">{{ k }}</td>
+                  <td>{{ '%.2f'|format(v) }}</td>
+                  <td class="{{ 'val-pos' if p > v else 'val-neg' }}">{{ '▲ AU-DESSUS' if p > v else '▼ EN-DESSOUS' }}</td>
+                </tr>
+                {% endif %}
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="col-md-6">
+            <div class="sec-title">OSCILLATEURS</div>
+            <table class="g-table">
+              <thead><tr><th>Indicateur</th><th>Valeur</th><th>Signal</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td class="text-muted2">RSI (14)</td>
+                  <td class="{{ 'val-neg' if (tt.rsi or 50)>70 else 'val-pos' if (tt.rsi or 50)<30 else '' }}">{{ '%.1f'|format(tt.rsi or 0) }}</td>
+                  <td style="font-size:.7rem; color:var(--text2);">{{ 'Surachat' if (tt.rsi or 50)>70 else 'Survente' if (tt.rsi or 50)<30 else 'Neutre' }}</td>
+                </tr>
+                {% if tt.macd %}
+                <tr>
+                  <td class="text-muted2">MACD</td>
+                  <td>{{ '%.4f'|format(tt.macd) }}</td>
+                  <td class="{{ 'val-pos' if tt.macd>(tt.macd_signal or 0) else 'val-neg' }}">{{ 'HAUSSIER' if tt.macd>(tt.macd_signal or 0) else 'BAISSIER' }}</td>
+                </tr>
+                <tr>
+                  <td class="text-muted2">Signal MACD</td>
+                  <td>{{ '%.4f'|format(tt.macd_signal or 0) }}</td>
+                  <td></td>
+                </tr>
+                <tr>
+                  <td class="text-muted2">Histogramme</td>
+                  <td class="{{ 'val-pos' if (tt.macd_hist or 0)>0 else 'val-neg' }}">{{ '%.4f'|format(tt.macd_hist or 0) }}</td>
+                  <td></td>
+                </tr>
+                {% endif %}
+                {% if tt.bb_pct is not none %}
+                <tr>
+                  <td class="text-muted2">Bollinger %B</td>
+                  <td class="{{ 'val-warn' if tt.bb_pct>0.85 or tt.bb_pct<0.15 else '' }}">{{ '%.1f%%'|format(tt.bb_pct*100) }}</td>
+                  <td style="font-size:.7rem; color:var(--text2);">{{ 'Surachat' if tt.bb_pct>0.85 else 'Survente' if tt.bb_pct<0.15 else 'Normal' }}</td>
+                </tr>
+                {% endif %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Corrélation -->
+      <div class="g-tab-pane" data-pane="scorr" data-pane-group="stabs">
+        {% set sc = stats.correlation %}
+        <div class="row g-3">
+          <div class="col-md-6">
+            <div class="sec-title">CORRÉLATIONS CLÉ</div>
+            <table class="g-table">
+              <thead><tr><th>Paire</th><th>Corrélation</th></tr></thead>
+              <tbody>
+                {% for row in [
+                  ('Prix ↔ Volume',     '%.4f'|format(sc.price_vol_corr)),
+                  ('Rendement ↔ Volume','%.4f'|format(sc.ret_vol_corr)),
+                  ('Haut ↔ Bas',        '%.4f'|format(sc.high_low_corr)),
+                  ('Ouverture ↔ Clôture','%.4f'|format(sc.open_close_corr)),
+                  ('Covar. Clôture/Vol.','%.2e'|format(sc.cov_close_vol)),
+                ] %}
+                <tr><td class="text-muted2">{{ row[0] }}</td><td>{{ row[1] }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="col-md-6">
+            <div class="sec-title">AUTOCORRÉLATION DES RENDEMENTS</div>
+            <table class="g-table">
+              <thead><tr><th>Lag</th><th>Corrélation</th><th>Signal</th></tr></thead>
+              <tbody>
+                {% for k,v in stats.autocorr.items() %}
+                <tr>
+                  <td class="text-muted2">{{ k.replace('lag_','Lag ') }}</td>
+                  <td class="{{ 'val-pos' if v>0.05 else 'val-neg' if v<-0.05 else '' }}">{{ '%.4f'|format(v) }}</td>
+                  <td style="font-size:.7rem; color:var(--text2);">{{ 'Momentum' if v>0.05 else 'Mean-Rev.' if v<-0.05 else 'Aléatoire' }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Autocorrélation -->
+      <div class="g-tab-pane" data-pane="sauto" data-pane-group="stabs">
+        {% set ss = stats.seasonality %}
+        <div class="row g-3">
+          <div class="col-md-4">
+            <div class="sec-title">PAR JOUR</div>
+            <table class="g-table">
+              <thead><tr><th>Jour</th><th>Ret. Moy. %</th></tr></thead>
+              <tbody>
+                {% for k,v in ss.dow_returns.items() %}
+                <tr>
+                  <td class="text-muted2">{{ k }}</td>
+                  <td class="{{ 'val-pos' if v>0 else 'val-neg' }}">{{ '%.3f%%'|format(v) }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="col-md-4">
+            <div class="sec-title">PAR MOIS</div>
+            <table class="g-table">
+              <thead><tr><th>Mois</th><th>Ret. Moy. %</th></tr></thead>
+              <tbody>
+                {% for k,v in ss.mon_returns.items() %}
+                <tr>
+                  <td class="text-muted2">{{ k }}</td>
+                  <td class="{{ 'val-pos' if v>0 else 'val-neg' }}">{{ '%.3f%%'|format(v) }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="col-md-4">
+            <div class="sec-title">PAR TRIMESTRE</div>
+            <table class="g-table">
+              <thead><tr><th>Trimestre</th><th>Ret. Moy. %</th></tr></thead>
+              <tbody>
+                {% for k,v in ss.qtr_returns.items() %}
+                <tr>
+                  <td class="text-muted2">{{ k }}</td>
+                  <td class="{{ 'val-pos' if v>0 else 'val-neg' }}">{{ '%.3f%%'|format(v) }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ── OBSERVATIONS & CONCLUSIONS ─────────────────────────────────── -->
+  <div class="row g-3 mb-4">
+    <div class="col-md-6">
+      <div class="g-card h-100">
+        <div class="g-card-header"><i class="bi bi-eye"></i> OBSERVATIONS ({{ patterns.observations|length }})</div>
+        <div class="g-card-body" style="max-height:600px; overflow-y:auto;">
+          {% for obs in patterns.observations %}
+          <div class="obs-item obs-{{ obs.type }}">
+            <span style="flex-shrink:0;">{{ obs.icon }}</span>
+            <span>{{ obs.text }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="g-card h-100">
+        <div class="g-card-header"><i class="bi bi-lightbulb"></i> CONCLUSIONS & PATTERNS ({{ patterns.conclusions|length }})</div>
+        <div class="g-card-body" style="max-height:600px; overflow-y:auto;">
+          {% for c in patterns.conclusions %}
+          <div class="conc-card conc-{{ c.type }}">
+            <div class="conc-title">{{ c.title }}</div>
+            <div class="conc-text">{{ c.text }}</div>
+          </div>
+          {% endfor %}
+          {% if not patterns.conclusions %}
+          <div style="color:var(--text2); font-size:.8rem; padding:1rem;">
+            Pas de conclusions récurrentes fortes détectées sur cette période.
+          </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

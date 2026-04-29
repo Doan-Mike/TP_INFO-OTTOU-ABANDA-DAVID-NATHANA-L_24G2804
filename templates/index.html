@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+
+{% block title %}FinStat Pro — Analyse Statistique Financière{% endblock %}
+
+{% block content %}
+<div class="container py-5" style="max-width:720px;">
+
+  <!-- HERO -->
+  <div class="text-center mb-5">
+    <div style="font-family:var(--display); font-size:3rem; font-weight:800;
+                background: linear-gradient(135deg, #00d4ff, #7c3aed);
+                -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+                line-height:1.1; margin-bottom:.75rem;">
+      FINSTAT PRO
+    </div>
+    <div style="color:var(--text2); font-size:.85rem; letter-spacing:2px;">
+      ANALYSE STATISTIQUE AVANCÉE · BOUGIES DE TRADING · INDICATEURS TECHNIQUES
+    </div>
+  </div>
+
+  <!-- ERROR -->
+  {% if error %}
+  <div class="g-card mb-4" style="border-color:var(--red);">
+    <div class="g-card-header" style="color:var(--red);">
+      <i class="bi bi-exclamation-triangle-fill"></i> ERREUR
+    </div>
+    <div class="g-card-body">
+      <div style="color:var(--red); font-size:.85rem;">{{ error }}</div>
+      {% if error_detail %}
+      <pre style="margin-top:.75rem; font-size:.75rem; color:#aaa; white-space:pre-wrap; background:#0a0e1a; padding:.75rem; border-radius:6px; overflow-x:auto;">{{ error_detail }}</pre>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- SEARCH FORM -->
+  <div class="g-card mb-4">
+    <div class="g-card-header">
+      <i class="bi bi-search"></i> RECHERCHER UN ACTIF
+    </div>
+    <div class="g-card-body">
+      <form method="POST" action="/analyze">
+        <div class="mb-3">
+          <label style="font-size:.72rem; color:var(--text2); letter-spacing:1px; display:block; margin-bottom:.4rem;">
+            SYMBOLE / TICKER
+          </label>
+          <input type="text" name="ticker" class="g-input w-100"
+                 placeholder="ex: AAPL · BTC-USD · ^GSPC · EURUSD=X · 0700.HK"
+                 value="{{ last_ticker or 'AAPL' }}"
+                 autocomplete="off" autocorrect="off" autocapitalize="characters"
+                 style="font-size:1.1rem; letter-spacing:2px;">
+        </div>
+
+        <div class="row g-3 mb-4">
+          <div class="col-6">
+            <label style="font-size:.72rem; color:var(--text2); letter-spacing:1px; display:block; margin-bottom:.4rem;">
+              PÉRIODE
+            </label>
+            <select name="period" class="g-select w-100">
+              <option value="1mo">1 Mois</option>
+              <option value="3mo">3 Mois</option>
+              <option value="6mo">6 Mois</option>
+              <option value="1y" selected>1 An</option>
+              <option value="2y">2 Ans</option>
+              <option value="5y">5 Ans</option>
+              <option value="10y">10 Ans</option>
+              <option value="ytd">Depuis Janvier</option>
+              <option value="max">Maximum</option>
+            </select>
+          </div>
+          <div class="col-6">
+            <label style="font-size:.72rem; color:var(--text2); letter-spacing:1px; display:block; margin-bottom:.4rem;">
+              INTERVALLE
+            </label>
+            <select name="interval" class="g-select w-100">
+              <option value="1m">1 Minute</option>
+              <option value="5m">5 Minutes</option>
+              <option value="15m">15 Minutes</option>
+              <option value="1h">1 Heure</option>
+              <option value="1d" selected>1 Jour</option>
+              <option value="1wk">1 Semaine</option>
+              <option value="1mo">1 Mois</option>
+            </select>
+          </div>
+        </div>
+
+        <button type="submit" class="g-btn w-100">
+          <i class="bi bi-activity me-2"></i>ANALYSER
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- QUICK ACCESS -->
+  <div class="g-card mb-4">
+    <div class="g-card-header"><i class="bi bi-lightning-fill"></i> ACCÈS RAPIDE</div>
+    <div class="g-card-body">
+      <div class="row g-2">
+        {% set examples = [
+          ('AAPL','Apple','bi-apple'),
+          ('MSFT','Microsoft','bi-microsoft'),
+          ('BTC-USD','Bitcoin','bi-currency-bitcoin'),
+          ('ETH-USD','Ethereum','bi-coin'),
+          ('^GSPC','S&P 500','bi-graph-up'),
+          ('EURUSD=X','EUR/USD','bi-currency-exchange'),
+          ('GLD','Gold ETF','bi-gem'),
+          ('TSLA','Tesla','bi-ev-front'),
+        ] %}
+        {% for sym, name, icon in examples %}
+        <div class="col-6 col-md-3">
+          <form method="POST" action="/analyze">
+            <input type="hidden" name="ticker"   value="{{ sym }}">
+            <input type="hidden" name="period"   value="1y">
+            <input type="hidden" name="interval" value="1d">
+            <button type="submit" style="
+              width:100%; background:var(--card2); border:1px solid var(--border);
+              color:var(--text); border-radius:6px; padding:.55rem .5rem;
+              font-family:var(--mono); font-size:.75rem; cursor:pointer;
+              transition:border-color .15s, color .15s;
+              display:flex; flex-direction:column; align-items:center; gap:.2rem;"
+              onmouseover="this.style.borderColor='var(--cyan)';this.style.color='var(--cyan)'"
+              onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text)'">
+              <i class="bi {{ icon }}" style="font-size:1.2rem;"></i>
+              <span style="font-weight:bold; letter-spacing:1px;">{{ sym }}</span>
+              <span style="font-size:.65rem; color:var(--text2);">{{ name }}</span>
+            </button>
+          </form>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <!-- FEATURES -->
+  <div class="g-card">
+    <div class="g-card-header"><i class="bi bi-list-check"></i> MODULES D'ANALYSE</div>
+    <div class="g-card-body">
+      <div class="row g-2">
+        {% for feat in [
+          ('📊','Statistiques Descriptives','Moyenne, médiane, variance, écart-type, IQR, MAD, espérance'),
+          ('📈','Indicateurs Techniques','SMA, EMA, RSI, MACD, Bollinger Bands, ADL'),
+          ('⚡','Z-Score & Outliers','Détection d\'anomalies, points extrêmes, distribution'),
+          ('🎯','Gestion du Risque','VaR, CVaR, Sharpe, Sortino, Calmar, Max Drawdown'),
+          ('🔗','Corrélation & Covariance','Matrice OHLCV, corrélation rendements/volume'),
+          ('📅','Saisonnalité','Effets jour/mois/année/trimestre sur les rendements'),
+          ('🔁','Autocorrélation','Mémoire des rendements, test de marche aléatoire'),
+          ('🤖','Patterns Récurrents','Observations automatiques, conclusions IA, score'),
+        ] %}
+        <div class="col-12 col-md-6">
+          <div style="background:var(--card2); border:1px solid var(--border); border-radius:6px;
+                      padding:.6rem .75rem; font-size:.78rem; display:flex; gap:.6rem; align-items:flex-start;">
+            <span style="font-size:1rem;">{{ feat[0] }}</span>
+            <div>
+              <div style="color:var(--cyan); font-weight:bold; margin-bottom:.1rem;">{{ feat[1] }}</div>
+              <div style="color:var(--text2); font-size:.7rem;">{{ feat[2] }}</div>
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
