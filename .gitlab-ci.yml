@@ -1,0 +1,32 @@
+stages:
+  - test
+  - deploy
+
+# ── TEST ────────────────────────────────────────────────────────────────
+test:
+  stage: test
+  image: python:3.12-slim
+  before_script:
+    - pip install -r requirements.txt --quiet
+  script:
+    - python -c "from modules.data_fetcher import DataFetcher; print('✓ data_fetcher OK')"
+    - python -c "from modules.statistics_engine import StatisticsEngine; print('✓ statistics_engine OK')"
+    - python -c "from modules.chart_engine import ChartEngine; print('✓ chart_engine OK')"
+    - python -c "from modules.pattern_detector import PatternDetector; print('✓ pattern_detector OK')"
+    - python -c "from app import app; print('✓ Flask app OK')"
+  only:
+    - master
+
+# ── DEPLOY → Render ─────────────────────────────────────────────────────
+deploy:
+  stage: deploy
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache curl
+  script:
+    - echo "🚀 Déclenchement du déploiement sur Render..."
+    - curl -s "$RENDER_DEPLOY_HOOK" && echo "✓ Déploiement lancé"
+  only:
+    - master
+  needs:
+    - test
